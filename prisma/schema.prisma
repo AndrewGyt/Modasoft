@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Tenant {
@@ -97,8 +98,9 @@ model Variante {
   productoId  String
   talla       String
   color       String
-  stockActual Int            @default(0)
-  stockMinimo Int            @default(5)
+  stockActual   Int            @default(0)
+  stockInicial  Int            @default(0)
+  stockMinimo   Int            @default(5)
   estado      EstadoVariante @default(ACTIVA)
   motivoBaja  String?
 

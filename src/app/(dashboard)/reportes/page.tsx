@@ -4,6 +4,23 @@ import { useState, useEffect } from "react"
 import GraficoVentas from "@/components/modules/GraficoVentas"
 import GraficoCategorias from "@/components/modules/GraficoCategorias"
 
+interface LoteData {
+  prefijo: string
+  totalProductos: number
+  costoTotal: number
+  valorVenta: number
+  margenPotencial: number
+  stockInicialTotal: number
+  stockActualTotal: number
+  unidadesVendidas: number
+  recaudado: number
+  pctLiquidado: number
+  diasParaAgotar: number | null
+  loteLento: boolean
+  evolucion: { mes: string; cantidad: number }[]
+  top10: { nombre: string; sku: string; cantidad: number; recaudado: number }[]
+}
+
 interface ReporteData {
   totalMes: number
   totalMesAnterior: number
@@ -46,22 +63,48 @@ function nombreMes(key: string) {
 }
 
 export default function ReportesPage() {
-  const hoy = new Date()
-  const [vista, setVista] = useState<"global" | "mes">("mes")
-  // Mes más reciente con datos: noviembre 2026
-  const [mes, setMes] = useState(10) // noviembre = índice 10
+  const [vista, setVista] = useState<"global" | "mes" | "lote">("mes")
+  const [mes, setMes] = useState(10)
   const [anio, setAnio] = useState(2026)
   const [data, setData] = useState<ReporteData | null>(null)
   const [global, setGlobal] = useState<ReporteGlobal | null>(null)
   const [loading, setLoading] = useState(true)
 
+  // Lote
+  const [prefijos, setPrefijos] = useState<string[]>([])
+  const [prefijoActivo, setPrefijoActivo] = useState<string>("")
+  const [loteData, setLoteData] = useState<LoteData | null>(null)
+
+  // Cargar prefijos disponibles al entrar a la vista lote
   useEffect(() => {
-    setLoading(true)
+    if (vista === "lote" && prefijos.length === 0) {
+      fetch("/api/reportes/lote")
+        .then((r) => r.json())
+        .then((d) => {
+          setPrefijos(d.prefijos ?? [])
+          if (d.prefijos?.length > 0) setPrefijoActivo(d.prefijos[0])
+        })
+    }
+  }, [vista])
+
+  // Cargar datos del lote seleccionado
+  useEffect(() => {
+    if (vista === "lote" && prefijoActivo) {
+      setLoading(true)
+      fetch(`/api/reportes/lote?prefijo=${prefijoActivo}`)
+        .then((r) => r.json())
+        .then((d) => { setLoteData(d); setLoading(false) })
+    }
+  }, [vista, prefijoActivo])
+
+  useEffect(() => {
     if (vista === "global") {
+      setLoading(true)
       fetch("/api/reportes?modo=global")
         .then((r) => r.json())
         .then((d) => { setGlobal(d); setLoading(false) })
-    } else {
+    } else if (vista === "mes") {
+      setLoading(true)
       fetch(`/api/reportes?mes=${mes}&anio=${anio}`)
         .then((r) => r.json())
         .then((d) => { setData(d); setLoading(false) })
@@ -101,12 +144,15 @@ export default function ReportesPage() {
             {vista === "global" ? "Todos los meses" : `${MESES[mes]} ${anio}`}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <button style={tabStyle(vista === "global")} onClick={() => setVista("global")}>
             Todos los meses
           </button>
           <button style={tabStyle(vista === "mes")} onClick={() => setVista("mes")}>
             Por mes
+          </button>
+          <button style={tabStyle(vista === "lote")} onClick={() => setVista("lote")}>
+            Por inventario
           </button>
           {vista === "mes" && (
             <>
@@ -117,6 +163,15 @@ export default function ReportesPage() {
                 {anios.map((a) => <option key={a} value={a}>{a}</option>)}
               </select>
             </>
+          )}
+          {vista === "lote" && prefijos.length > 0 && (
+            <select
+              value={prefijoActivo}
+              onChange={(e) => setPrefijoActivo(e.target.value)}
+              style={inputStyle}
+            >
+              {prefijos.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
           )}
         </div>
       </div>
@@ -336,6 +391,157 @@ export default function ReportesPage() {
             </div>
           </div>
         </>
+      ) : vista === "lote" && !loading && loteData ? (
+        <>
+          {/* Alerta lote lento */}
+          {loteData.loteLento && (
+            <div className="rounded-xl border p-4 flex items-center gap-3"
+              style={{ background: "#FEF2F2", borderColor: "#FCA5A5" }}>
+              <span className="text-lg">⚠️</span>
+              <div>
+                <p className="text-sm font-semibold" style={{ color: "#B91C1C" }}>
+                  Lote lento — menos del 40% liquidado
+                </p>
+                <p className="text-xs" style={{ color: "#B91C1C" }}>
+                  Considerá aplicar descuentos para acelerar la rotación de este inventario.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Tarjetas principales */}
+          <div className="grid grid-cols-4 gap-4">
+            {[
+              {
+                label: "Costo total del lote",
+                value: `Bs. ${loteData.costoTotal.toFixed(2)}`,
+                sub: `${loteData.totalProductos} productos · ${loteData.stockInicialTotal} uds iniciales`,
+                color: null,
+              },
+              {
+                label: "Valor a precio de venta",
+                value: `Bs. ${loteData.valorVenta.toFixed(2)}`,
+                sub: `Margen potencial: ${loteData.margenPotencial.toFixed(1)}%`,
+                color: "#10B981",
+              },
+              {
+                label: "Recaudado hasta hoy",
+                value: `Bs. ${loteData.recaudado.toFixed(2)}`,
+                sub: `${loteData.unidadesVendidas} uds vendidas`,
+                color: "#10B981",
+              },
+              {
+                label: "Stock restante",
+                value: `${loteData.stockActualTotal} uds`,
+                sub: `${loteData.pctLiquidado.toFixed(1)}% liquidado`,
+                color: loteData.pctLiquidado >= 60 ? "#10B981" : loteData.pctLiquidado >= 30 ? "#F59E0B" : "#EF4444",
+              },
+            ].map((card) => (
+              <div key={card.label} className="rounded-xl border p-5 space-y-2"
+                style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+                <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>{card.label}</p>
+                <p className="text-2xl font-bold" style={{ color: "var(--foreground)" }}>{card.value}</p>
+                <p className="text-xs" style={{ color: card.color ?? "var(--muted-foreground)" }}>{card.sub}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Barra de progreso liquidación */}
+          <div className="rounded-xl border p-6 space-y-3" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold" style={{ color: "var(--foreground)" }}>
+                Progreso de liquidación — lote {loteData.prefijo}
+              </h2>
+              <span className="text-sm font-bold" style={{
+                color: loteData.pctLiquidado >= 60 ? "#10B981" : loteData.pctLiquidado >= 30 ? "#F59E0B" : "#EF4444"
+              }}>
+                {loteData.pctLiquidado.toFixed(1)}%
+              </span>
+            </div>
+            <div className="w-full rounded-full h-3" style={{ background: "var(--muted)" }}>
+              <div className="h-3 rounded-full transition-all" style={{
+                width: `${Math.min(loteData.pctLiquidado, 100)}%`,
+                background: loteData.pctLiquidado >= 60 ? "#10B981" : loteData.pctLiquidado >= 30 ? "#F59E0B" : "#EF4444",
+              }} />
+            </div>
+            <div className="flex justify-between text-xs" style={{ color: "var(--muted-foreground)" }}>
+              <span>{loteData.unidadesVendidas} vendidas</span>
+              <span>{loteData.stockActualTotal} restantes</span>
+              <span>{loteData.stockInicialTotal} total inicial</span>
+            </div>
+            {loteData.diasParaAgotar !== null && (
+              <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>
+                📈 Al ritmo de los últimos 30 días, el stock se agota en aproximadamente{" "}
+                <span className="font-semibold" style={{ color: "var(--foreground)" }}>
+                  {loteData.diasParaAgotar} días
+                </span>
+              </p>
+            )}
+            {loteData.diasParaAgotar === null && (
+              <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>
+                Sin ventas en los últimos 30 días — no se puede proyectar liquidación.
+              </p>
+            )}
+            <p className="text-xs" style={{ color: "var(--muted-foreground)", opacity: 0.7 }}>
+              * Margen potencial estimado a precio de venta lleno. Descuentos o prendas dadas de baja pueden afectar el margen final.
+            </p>
+          </div>
+
+          {/* Evolución por mes + Top 10 */}
+          <div className="grid grid-cols-2 gap-6">
+            <div className="rounded-xl border p-6" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+              <h2 className="font-semibold mb-4" style={{ color: "var(--foreground)" }}>
+                Ventas por mes — lote {loteData.prefijo}
+              </h2>
+              {loteData.evolucion.length === 0 ? (
+                <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>Sin ventas registradas</p>
+              ) : (
+                <GraficoVentas datos={loteData.evolucion.map((e) => ({
+                  dia: new Date(e.mes + "-02T00:00:00Z").toLocaleDateString("es-BO", { month: "short", year: "2-digit" }),
+                  total: e.cantidad,
+                }))} />
+              )}
+            </div>
+
+            <div className="rounded-xl border p-6" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+              <h2 className="font-semibold mb-4" style={{ color: "var(--foreground)" }}>
+                Top 10 más vendidos del lote
+              </h2>
+              {loteData.top10.length === 0 ? (
+                <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>Sin ventas registradas</p>
+              ) : (
+                <div className="space-y-2">
+                  {loteData.top10.map((p, i) => (
+                    <div key={p.sku} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-1 min-w-0">
+                        <span className="text-xs font-bold w-5 text-center" style={{ color: "var(--muted-foreground)" }}>
+                          {i + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm truncate" style={{ color: "var(--foreground)" }}>{p.nombre}</p>
+                          <p className="text-xs font-mono" style={{ color: "var(--muted-foreground)" }}>{p.sku}</p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-sm font-bold" style={{ color: "var(--foreground)" }}>
+                          Bs. {p.recaudado.toFixed(2)}
+                        </p>
+                        <p className="text-xs" style={{ color: "var(--muted-foreground)" }}>{p.cantidad} uds</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      ) : vista === "lote" && !loading && prefijos.length === 0 ? (
+        <div className="rounded-xl border p-12 text-center" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+          <p className="text-lg font-medium mb-2" style={{ color: "var(--foreground)" }}>Sin lotes detectados</p>
+          <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>
+            Asegurate de que los productos tengan SKU con prefijo de lote (ej: IAN-88196, IAS-6207700)
+          </p>
+        </div>
       ) : null}
     </div>
   )
