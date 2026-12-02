@@ -6,9 +6,10 @@ const TENANT_ID = "tendance-001"
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { id } = await params
     const session = await auth()
     if (!session?.user) {
       return NextResponse.json({ error: "No autenticado" }, { status: 401 })
@@ -34,7 +35,7 @@ export async function PATCH(
 
     // Verificar que la venta existe y pertenece al tenant
     const venta = await db.venta.findFirst({
-      where: { id: params.id, tenantId: TENANT_ID },
+      where: { id, tenantId: TENANT_ID },
       include: { detalles: true, credito: true },
     })
 
@@ -70,7 +71,7 @@ export async function PATCH(
       }
 
       await db.venta.update({
-        where: { id: params.id },
+        where: { id },
         data: {
           ...(metodoPago !== undefined && { metodoPago }),
           ...(descuento !== undefined && { descuento: parseFloat(descuento) }),
@@ -92,7 +93,7 @@ export async function PATCH(
 
     await db.$transaction([
       db.venta.update({
-        where: { id: params.id },
+        where: { id },
         data: { estado: "ANULADA", motivoAnulacion: motivo || "Sin motivo especificado" },
       }),
       ...venta.detalles.map((detalle) =>
