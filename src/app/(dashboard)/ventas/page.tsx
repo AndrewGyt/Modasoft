@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { ShoppingCart, Search, X, Ban } from "lucide-react"
+import { ShoppingCart, Search, X, Ban, Pencil } from "lucide-react"
 import Link from "next/link"
 
 interface Venta {
@@ -29,6 +29,9 @@ export default function VentasPage() {
   const [anulando, setAnulando] = useState<string | null>(null)
   const [motivoAnulacion, setMotivoAnulacion] = useState("")
   const [ventaAAnular, setVentaAAnular] = useState<Venta | null>(null)
+  const [ventaAEditar, setVentaAEditar] = useState<Venta | null>(null)
+  const [editForm, setEditForm] = useState({ metodoPago: "", descuento: "", clienteNombre: "" })
+  const [guardando, setGuardando] = useState(false)
   const [esAdmin, setEsAdmin] = useState(false)
 
   const cargarVentas = () => {
@@ -46,6 +49,39 @@ export default function VentasPage() {
         if (s?.user?.role === "ADMIN") setEsAdmin(true)
       })
   }, [])
+
+  const abrirEditar = (v: Venta) => {
+    setEditForm({
+      metodoPago: v.metodoPago,
+      descuento: v.descuento > 0 ? String(v.descuento) : "",
+      clienteNombre: v.cliente?.nombre ?? "",
+    })
+    setVentaAEditar(v)
+  }
+
+  const handleGuardar = async () => {
+    if (!ventaAEditar) return
+    setGuardando(true)
+    try {
+      const res = await fetch(`/api/ventas/${ventaAEditar.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          accion: "editar",
+          metodoPago: editForm.metodoPago,
+          descuento: editForm.descuento || "0",
+          clienteNombre: editForm.clienteNombre.trim() || null,
+          clienteId: editForm.clienteNombre.trim() ? undefined : null,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) { alert(data?.error || "Error al guardar"); return }
+      setVentaAEditar(null)
+      cargarVentas()
+    } finally {
+      setGuardando(false)
+    }
+  }
 
   const handleAnular = async () => {
     if (!ventaAAnular) return
@@ -99,6 +135,83 @@ export default function VentasPage() {
 
   return (
     <div className="space-y-6">
+      {/* Modal de edición */}
+      {ventaAEditar && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center"
+          style={{ background: "rgba(0,0,0,0.5)" }}>
+          <div className="rounded-xl border p-6 w-full max-w-md space-y-4"
+            style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+            <h2 className="font-semibold text-lg" style={{ color: "var(--foreground)" }}>
+              Editar venta
+            </h2>
+            <p className="text-xs" style={{ color: "var(--muted-foreground)" }}>
+              Solo se puede cambiar el método de pago, descuento y cliente. Los productos vendidos no se pueden modificar.
+            </p>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-sm font-medium block mb-1" style={{ color: "var(--foreground)" }}>
+                  Método de pago
+                </label>
+                <select
+                  value={editForm.metodoPago}
+                  onChange={(e) => setEditForm({ ...editForm, metodoPago: e.target.value })}
+                  style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-md)", border: "1px solid var(--border)", background: "var(--input)", color: "var(--foreground)", fontSize: "14px" }}
+                >
+                  <option value="efectivo">Efectivo</option>
+                  <option value="qr">QR</option>
+                  <option value="transferencia">Transferencia</option>
+                  <option value="credito">Crédito</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium block mb-1" style={{ color: "var(--foreground)" }}>
+                  Descuento (Bs.)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={editForm.descuento}
+                  onChange={(e) => setEditForm({ ...editForm, descuento: e.target.value })}
+                  placeholder="0"
+                  style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-md)", border: "1px solid var(--border)", background: "var(--input)", color: "var(--foreground)", fontSize: "14px" }}
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium block mb-1" style={{ color: "var(--foreground)" }}>
+                  Cliente
+                </label>
+                <input
+                  type="text"
+                  value={editForm.clienteNombre}
+                  onChange={(e) => setEditForm({ ...editForm, clienteNombre: e.target.value })}
+                  placeholder="Nombre del cliente (dejar vacío = anónimo)"
+                  style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-md)", border: "1px solid var(--border)", background: "var(--input)", color: "var(--foreground)", fontSize: "14px" }}
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={() => setVentaAEditar(null)}
+                style={{ padding: "8px 16px", borderRadius: "var(--radius-md)", border: "1px solid var(--border)", background: "transparent", color: "var(--muted-foreground)", fontSize: "14px", cursor: "pointer" }}
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleGuardar}
+                disabled={guardando}
+                style={{ padding: "8px 16px", borderRadius: "var(--radius-md)", background: "var(--primary)", color: "var(--primary-foreground)", fontSize: "14px", cursor: "pointer", border: "none", opacity: guardando ? 0.7 : 1 }}
+              >
+                {guardando ? "Guardando..." : "Guardar cambios"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal de confirmación de anulación */}
       {ventaAAnular && (
         <div className="fixed inset-0 z-50 flex items-center justify-center"
@@ -369,16 +482,22 @@ export default function VentasPage() {
                   {esAdmin && (
                     <td className="px-4 py-3">
                       {!anulada && (
-                        <button
-                          onClick={() => setVentaAAnular(v)}
-                          title="Anular venta"
-                          style={{
-                            background: "none", border: "none", cursor: "pointer",
-                            padding: "4px", borderRadius: "6px", display: "flex",
-                          }}
-                        >
-                          <Ban size={15} style={{ color: "#EF4444" }} />
-                        </button>
+                        <div className="flex gap-1">
+                          <button
+                            onClick={() => abrirEditar(v)}
+                            title="Editar venta"
+                            style={{ background: "none", border: "none", cursor: "pointer", padding: "4px", borderRadius: "6px", display: "flex" }}
+                          >
+                            <Pencil size={14} style={{ color: "var(--muted-foreground)" }} />
+                          </button>
+                          <button
+                            onClick={() => setVentaAAnular(v)}
+                            title="Anular venta"
+                            style={{ background: "none", border: "none", cursor: "pointer", padding: "4px", borderRadius: "6px", display: "flex" }}
+                          >
+                            <Ban size={14} style={{ color: "#EF4444" }} />
+                          </button>
+                        </div>
                       )}
                     </td>
                   )}

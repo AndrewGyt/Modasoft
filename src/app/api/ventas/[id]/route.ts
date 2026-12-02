@@ -30,15 +30,12 @@ export async function PATCH(
     }
 
     const body = await req.json()
-    const { motivo } = body
+    const { accion, motivo, metodoPago, descuento, clienteNombre, clienteTelefono, clienteId } = body
 
     // Verificar que la venta existe y pertenece al tenant
     const venta = await db.venta.findFirst({
       where: { id: params.id, tenantId: TENANT_ID },
-      include: {
-        detalles: true,
-        credito: true,
-      },
+      include: { detalles: true, credito: true },
     })
 
     if (!venta) {
@@ -49,6 +46,42 @@ export async function PATCH(
       return NextResponse.json({ error: "Esta venta ya fue anulada" }, { status: 400 })
     }
 
+    // ── EDITAR ────────────────────────────────────────────────────────────
+    if (accion === "editar") {
+      // Resolver cliente: usar clienteId existente, crear uno nuevo, o limpiar
+      let resolvedClienteId: string | null = venta.clienteId
+
+      if (clienteId === null) {
+        // Limpiar cliente explícitamente
+        resolvedClienteId = null
+      } else if (clienteId) {
+        resolvedClienteId = clienteId
+      } else if (clienteNombre?.trim()) {
+        // Buscar o crear cliente por nombre
+        let cliente = await db.cliente.findFirst({
+          where: { tenantId: TENANT_ID, nombre: clienteNombre.trim() },
+        })
+        if (!cliente) {
+          cliente = await db.cliente.create({
+            data: { tenantId: TENANT_ID, nombre: clienteNombre.trim(), telefono: clienteTelefono || null },
+          })
+        }
+        resolvedClienteId = cliente.id
+      }
+
+      await db.venta.update({
+        where: { id: params.id },
+        data: {
+          ...(metodoPago !== undefined && { metodoPago }),
+          ...(descuento !== undefined && { descuento: parseFloat(descuento) }),
+          clienteId: resolvedClienteId,
+        },
+      })
+
+      return NextResponse.json({ ok: true })
+    }
+
+    // ── ANULAR ────────────────────────────────────────────────────────────
     // No permitir anular si el crédito ya tiene pagos
     if (venta.credito && venta.credito.montoPagado > 0) {
       return NextResponse.json(
@@ -57,31 +90,22 @@ export async function PATCH(
       )
     }
 
-    // Anular venta + devolver stock en una transacción
     await db.$transaction([
-      // Marcar venta como anulada
       db.venta.update({
         where: { id: params.id },
-        data: {
-          estado: "ANULADA",
-          motivoAnulacion: motivo || "Sin motivo especificado",
-        },
+        data: { estado: "ANULADA", motivoAnulacion: motivo || "Sin motivo especificado" },
       }),
-      // Devolver stock de cada ítem
       ...venta.detalles.map((detalle) =>
         db.variante.update({
           where: { id: detalle.varianteId },
           data: { stockActual: { increment: detalle.cantidad } },
         })
       ),
-      // Anular crédito si existe
       ...(venta.credito
-        ? [
-            db.credito.update({
-              where: { id: venta.credito.id },
-              data: { estado: "PENDIENTE", notas: "ANULADO - " + (motivo || "") },
-            }),
-          ]
+        ? [db.credito.update({
+            where: { id: venta.credito.id },
+            data: { estado: "PENDIENTE", notas: "ANULADO - " + (motivo || "") },
+          })]
         : []),
     ])
 
