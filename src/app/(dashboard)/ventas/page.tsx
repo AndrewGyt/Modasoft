@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { ShoppingCart, Search, X } from "lucide-react"
+import { ShoppingCart, Search, X, Ban } from "lucide-react"
 import Link from "next/link"
 
 interface Venta {
@@ -10,12 +10,15 @@ interface Venta {
   total: number
   descuento: number
   metodoPago: string
+  estado: string
+  motivoAnulacion?: string
   cliente: { nombre: string } | null
   detalles: {
     id: string
     cantidad: number
     variante: { producto: { nombre: string; sku: string } }
   }[]
+  usuario: { rol: string }
 }
 
 export default function VentasPage() {
@@ -23,12 +26,48 @@ export default function VentasPage() {
   const [loading, setLoading] = useState(true)
   const [filtroMes, setFiltroMes] = useState("")
   const [busqueda, setBusqueda] = useState("")
+  const [anulando, setAnulando] = useState<string | null>(null)
+  const [motivoAnulacion, setMotivoAnulacion] = useState("")
+  const [ventaAAnular, setVentaAAnular] = useState<Venta | null>(null)
+  const [esAdmin, setEsAdmin] = useState(false)
 
-  useEffect(() => {
+  const cargarVentas = () => {
     fetch("/api/ventas")
       .then((r) => r.json())
       .then((data) => { setVentas(data); setLoading(false) })
+  }
+
+  useEffect(() => {
+    cargarVentas()
+    // Detectar si el usuario es admin
+    fetch("/api/auth/session")
+      .then((r) => r.json())
+      .then((s) => {
+        if (s?.user?.role === "ADMIN") setEsAdmin(true)
+      })
   }, [])
+
+  const handleAnular = async () => {
+    if (!ventaAAnular) return
+    setAnulando(ventaAAnular.id)
+    try {
+      const res = await fetch(`/api/ventas/${ventaAAnular.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ motivo: motivoAnulacion }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        alert(data?.error || "Error al anular la venta")
+        return
+      }
+      setVentaAAnular(null)
+      setMotivoAnulacion("")
+      cargarVentas()
+    } finally {
+      setAnulando(null)
+    }
+  }
 
   const mesesDisponibles = useMemo(() => [
     ...new Set(ventas.map((v) => (v.createdAt as string).slice(0, 7)))
@@ -60,6 +99,69 @@ export default function VentasPage() {
 
   return (
     <div className="space-y-6">
+      {/* Modal de confirmación de anulación */}
+      {ventaAAnular && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center"
+          style={{ background: "rgba(0,0,0,0.5)" }}>
+          <div className="rounded-xl border p-6 w-full max-w-md space-y-4"
+            style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+            <div className="flex items-center gap-3">
+              <Ban size={20} style={{ color: "#EF4444" }} />
+              <h2 className="font-semibold text-lg" style={{ color: "var(--foreground)" }}>
+                Anular venta
+              </h2>
+            </div>
+            <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>
+              Esta acción devolverá el stock de los productos y no se puede deshacer.
+              {ventaAAnular.cliente && ` Cliente: ${ventaAAnular.cliente.nombre}.`}
+            </p>
+            <div>
+              <label className="text-sm font-medium block mb-1" style={{ color: "var(--foreground)" }}>
+                Motivo de anulación
+              </label>
+              <input
+                type="text"
+                placeholder="Ej: venta duplicada, error de ingreso..."
+                value={motivoAnulacion}
+                onChange={(e) => setMotivoAnulacion(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "8px 12px",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--border)",
+                  background: "var(--input)",
+                  color: "var(--foreground)",
+                  fontSize: "14px",
+                }}
+              />
+            </div>
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={() => { setVentaAAnular(null); setMotivoAnulacion("") }}
+                style={{
+                  padding: "8px 16px", borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--border)", background: "transparent",
+                  color: "var(--muted-foreground)", fontSize: "14px", cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleAnular}
+                disabled={!!anulando}
+                style={{
+                  padding: "8px 16px", borderRadius: "var(--radius-md)",
+                  background: "#EF4444", color: "#fff",
+                  fontSize: "14px", cursor: "pointer", border: "none",
+                  opacity: anulando ? 0.7 : 1,
+                }}
+              >
+                {anulando ? "Anulando..." : "Confirmar anulación"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold" style={{ color: "var(--foreground)" }}>
@@ -190,6 +292,7 @@ export default function VentasPage() {
               <th className="text-left px-4 py-3 font-medium" style={{ color: "var(--muted-foreground)" }}>Método</th>
               <th className="text-right px-4 py-3 font-medium" style={{ color: "var(--muted-foreground)" }}>Descuento</th>
               <th className="text-right px-4 py-3 font-medium" style={{ color: "var(--muted-foreground)" }}>Total</th>
+              {esAdmin && <th className="px-4 py-3" />}
             </tr>
           </thead>
           <tbody>
@@ -207,12 +310,21 @@ export default function VentasPage() {
                 </td>
               </tr>
             ) : (
-              ventasFiltradas.map((v) => (
-                <tr key={v.id} className="border-t" style={{ borderColor: "var(--border)" }}>
+              ventasFiltradas.map((v) => {
+                const anulada = v.estado === "ANULADA"
+                return (
+                <tr key={v.id} className="border-t" style={{
+                  borderColor: "var(--border)",
+                  opacity: anulada ? 0.5 : 1,
+                  background: anulada ? "var(--muted)" : undefined,
+                }}>
                   <td className="px-4 py-3 whitespace-nowrap" style={{ color: "var(--muted-foreground)" }}>
-                    {new Date(v.createdAt).toLocaleDateString("es-BO", {
+                    <div>{new Date(v.createdAt).toLocaleDateString("es-BO", {
                       day: "2-digit", month: "short", year: "numeric",
-                    })}
+                    })}</div>
+                    {anulada && (
+                      <span className="text-xs font-semibold" style={{ color: "#EF4444" }}>ANULADA</span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     {v.detalles.map((d) => (
@@ -241,8 +353,8 @@ export default function VentasPage() {
                     <span
                       className="px-2 py-0.5 rounded-full text-xs font-medium"
                       style={{
-                        background: v.metodoPago === "CREDITO" ? "#fef3c7" : v.metodoPago === "QR" ? "#dbeafe" : "var(--muted)",
-                        color: v.metodoPago === "CREDITO" ? "#92400e" : v.metodoPago === "QR" ? "#1e40af" : "var(--muted-foreground)",
+                        background: v.metodoPago === "credito" ? "#fef3c7" : v.metodoPago === "qr" ? "#dbeafe" : "var(--muted)",
+                        color: v.metodoPago === "credito" ? "#92400e" : v.metodoPago === "qr" ? "#1e40af" : "var(--muted-foreground)",
                       }}
                     >
                       {v.metodoPago}
@@ -254,8 +366,25 @@ export default function VentasPage() {
                   <td className="px-4 py-3 text-right font-medium" style={{ color: "var(--foreground)" }}>
                     Bs. {v.total.toFixed(2)}
                   </td>
+                  {esAdmin && (
+                    <td className="px-4 py-3">
+                      {!anulada && (
+                        <button
+                          onClick={() => setVentaAAnular(v)}
+                          title="Anular venta"
+                          style={{
+                            background: "none", border: "none", cursor: "pointer",
+                            padding: "4px", borderRadius: "6px", display: "flex",
+                          }}
+                        >
+                          <Ban size={15} style={{ color: "#EF4444" }} />
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
-              ))
+                )
+              })
             )}
           </tbody>
         </table>

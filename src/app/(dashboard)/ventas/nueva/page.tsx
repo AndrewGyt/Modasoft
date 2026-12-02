@@ -154,6 +154,20 @@ export default function NuevaVentaPage() {
 
   const handleRegistrarVenta = async () => {
     if (carrito.length === 0) return
+
+    // Validar ANTES de guardar nada
+    if (metodoPago === "credito") {
+      const nombreParaValidar = clienteInput.trim() || creditoData.clienteNombre?.trim()
+      if (!nombreParaValidar) {
+        setError("El crédito requiere un nombre de cliente")
+        return
+      }
+      if (!creditoData.fechaVencimiento) {
+        setError("El crédito requiere una fecha de vencimiento")
+        return
+      }
+    }
+
     setLoading(true)
     setError(null)
     try {
@@ -183,10 +197,6 @@ export default function NuevaVentaPage() {
 
       if (metodoPago === "credito") {
         const clienteNombreCredito = clienteInput.trim() || creditoData.clienteNombre
-        if (!clienteNombreCredito) {
-          setError("El crédito requiere un nombre de cliente")
-          return
-        }
         const resCredito = await fetch("/api/creditos", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
