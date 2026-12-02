@@ -44,6 +44,7 @@ export default function NuevaVentaPage() {
   const [clienteDropdown, setClienteDropdown] = useState(false)
   const clienteRef = useRef<HTMLDivElement>(null)
   const [clienteFiel, setClienteFiel] = useState(false)
+  const [clienteTelefono, setClienteTelefono] = useState("")
   const [creditoData, setCreditoData] = useState({
   clienteNombre: "",
   clienteTelefono: "",
@@ -185,6 +186,7 @@ export default function NuevaVentaPage() {
           metodoPago,
           clienteId: clienteId || undefined,
           clienteNombre: !clienteId && clienteInput.trim() ? clienteInput.trim() : undefined,
+          clienteTelefono: !clienteId && clienteInput.trim() && clienteTelefono.trim() ? clienteTelefono.trim() : undefined,
         }),
       })
 
@@ -396,7 +398,7 @@ export default function NuevaVentaPage() {
               />
               {clienteInput && (
                 <button
-                  onClick={() => { setClienteInput(""); setClienteId(null); setClienteSugerencias([]) }}
+                  onClick={() => { setClienteInput(""); setClienteId(null); setClienteSugerencias([]); setClienteTelefono("") }}
                   style={{ background: "none", border: "none", cursor: "pointer", display: "flex" }}
                 >
                   <X size={13} style={{ color: "var(--muted-foreground)" }} />
@@ -413,7 +415,7 @@ export default function NuevaVentaPage() {
                 {clienteSugerencias.map((c) => (
                   <button
                     key={c.id}
-                    onClick={() => { setClienteInput(c.nombre); setClienteId(c.id); setClienteDropdown(false) }}
+                    onClick={() => { setClienteInput(c.nombre); setClienteId(c.id); setClienteDropdown(false); setClienteTelefono("") }}
                     style={{
                       display: "flex", alignItems: "center", gap: 10,
                       width: "100%", padding: "10px 14px",
@@ -458,6 +460,16 @@ export default function NuevaVentaPage() {
               <p className="text-xs mt-1" style={{ color: "var(--primary)" }}>
                 ✓ Cliente registrado seleccionado
               </p>
+            )}
+            {/* Celular para cliente nuevo */}
+            {clienteInput.trim() && !clienteId && (
+              <input
+                type="tel"
+                placeholder="Celular (opcional)"
+                value={clienteTelefono}
+                onChange={(e) => setClienteTelefono(e.target.value)}
+                style={{ ...inputStyle, width: "100%", marginTop: "6px" }}
+              />
             )}
           </div>
 
